@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Agroclimatic & Soil Intelligence Dashboard</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+    <style>
+        body { background-color: #f4f7f6; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        .main-header { background: linear-gradient(135deg, #1b4332, #2d6a4f); color: white; padding: 1.8rem 0; margin-bottom: 1.5rem; border-bottom: 4px solid #52b788; }
+        .card-custom { border: none; border-radius: 14px; box-shadow: 0 4px 15px rgba(0,0,0,0.05); background: white; }
+        .metric-card { border-left: 4px solid #2d6a4f; background: #f8f9fa; border-radius: 8px; padding: 12px 14px; transition: transform 0.2s; }
+        .metric-card:hover { transform: translateY(-2px); }
+        .metric-title { font-size: 0.75rem; color: #6c757d; text-transform: uppercase; font-weight: 700; }
+        .metric-value { font-size: 1.25rem; font-weight: bold; color: #1b4332; }
+        .metric-sub { font-size: 0.75rem; color: #adb5bd; margin-top: 2px; }
+        .btn-agro { background-color: #2d6a4f; color: white; font-weight: 600; }
+        .btn-agro:hover { background-color: #1b4332; color: white; }
+        .search-results-box { position: absolute; z-index: 1000; width: 100%; max-height: 260px; overflow-y: auto; background: white; border: 1px solid #ced4da; border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,0.15); }
+        .search-item { padding: 10px 14px; cursor: pointer; border-bottom: 1px solid #f1f3f5; font-size: 0.9rem; }
+        .search-item:hover { background-color: #e8f5e9; }
+        .table-depth th { background-color: #f1f5f3; font-size: 0.75rem; text-transform: uppercase; color: #2d6a4f; font-weight: 700; }
+        .table-depth td { font-size: 0.85rem; font-weight: 500; }
+    </style>
+</head>
+<body>
+
+    <div class="main-header text-center">
+        <div class="container">
+            <h1><i class="fa-solid fa-seedling me-2"></i>Agroclimatic & Soil Intelligence</h1>
+            <p class="mb-0 text-light">Global ISRIC SoilGrids v2.0 (0–200cm Profiles, Chemical, Physical & Carbon Stocks)</p>
+        </div>
+    </div>
+
+    <div class="container mb-5">
+        <div class="row g-4">
+            
+            <!-- Left Controls Panel -->
+            <div class="col-lg-4">
+                <div class="card card-custom p-4 sticky-top" style="top: 20px;">
+                    <h5 class="mb-3 text-success"><i class="fa-solid fa-magnifying-glass-location me-2"></i>Location Selector</h5>
+                    
+                    <!-- Search Bar -->
+                    <div class="mb-3 position-relative">
+                        <label class="form-label fw-bold small">Search Location (Optional Name/City)</label>
+                        <input type="text" id="searchInput" class="form-control" placeholder="e.g. Uganda, Nairobi, Gujarat..." autocomplete="off">
+                        <div id="searchResults" class="search-results-box d-none"></div>
+                    </div>
+
+                    <hr class="my-3">
+
+                    <!-- Direct Coordinates Form -->
+                    <form id="soilForm">
+                        <div class="row g-2 mb-3">
+                            <div class="col-6">
+                                <label for="latInput" class="form-label fw-bold small">Latitude</label>
+                                <input type="number" step="any" class="form-control" id="latInput" placeholder="e.g. 1.5334" required>
+                            </div>
+                            <div class="col-6">
+                                <label for="lonInput" class="form-label fw-bold small">Longitude</label>
+                                <input type="number" step="any" class="form-control" id="lonInput" placeholder="e.g. 32.2167" required>
+                            </div>
+                        </div>
+
+                        <button type="submit" class="btn btn-agro w-100 py-2" id="fetchBtn">
+                            <i class="fa-solid fa-satellite-dish me-2"></i>Extract Full Soil Profile
+                        </button>
+                    </form>
+                </div>
+            </div>
+
+            <!-- Right Results Panel -->
+            <div class="col-lg-8">
+                <!-- Location & Taxonomy Banner -->
+                <div class="card card-custom p-3 mb-3">
+                    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+                        <div class="d-flex align-items-center">
+                            <i class="fa-solid fa-map-pin text-danger fs-3 me-3"></i>
+                            <div>
+                                <h5 class="mb-0 fw-bold" id="locationTitle">No Coordinates Queried</h5>
+                                <small class="text-muted" id="coordDisplay">Enter Latitude and Longitude and click 'Extract'</small>
+                            </div>
+                        </div>
+                        <div class="text-end">
+                            <span class="badge bg-secondary px-3 py-2 fs-6" id="badge_taxonomy">WRB: Pending Selection</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 1. Topsoil Root-Zone Metrics (0–30 cm) -->
+                <div class="card card-custom p-4 mb-4">
+                    <h6 class="text-success mb-3 fw-bold"><i class="fa-solid fa-flask-vial me-2"></i>1. Root Zone Physical & Chemical Analytics (0–30 cm Topsoil)</h6>
+                    
+                    <div class="row g-3">
+                        <div class="col-md-4 col-6">
+                            <div class="metric-card" style="border-left-color: #2b9348;">
+                                <div class="metric-title">Soil pH (H₂O)</div>
+                                <div class="metric-value" id="val_ph">--</div>
+                                <div class="metric-sub" id="sub_ph">Acidity / Alkalinity</div>
+                            </div>
+                        </div>
+                        <div class="col-md-4 col-6">
+                            <div class="metric-card" style="border-left-color: #55a630;">
+                                <div class="metric-title">Texture Class</div>
+                                <div class="metric-value" id="val_texture">--</div>
+                                <div class="metric-sub">USDA Standard</div>
+                            </div>
+                        </div>
+                        <div class="col-md-4 col-6">
+                            <div class="metric-card" style="border-left-color: #80b918;">
+                                <div class="metric-title">Organic Carbon</div>
+                                <div class="metric-value" id="val_soc">-- g/kg</div>
+                                <div class="metric-sub">Humus & Biomass</div>
+                            </div>
+                        </div>
+                        <div class="col-md-4 col-6">
+                            <div class="metric-card" style="border-left-color: #aacc00;">
+                                <div class="metric-title">Total Nitrogen</div>
+                                <div class="metric-value" id="val_nitrogen">-- g/kg</div>
+                                <div class="metric-sub" id="sub_cn">C:N Ratio: --</div>
+                            </div>
+                        </div>
+                        <div class="col-md-4 col-6">
+                            <div class="metric-card" style="border-left-color: #d4d700;">
+                                <div class="metric-title">CEC Capacity</div>
+                                <div class="metric-value" id="val_cec">-- cmol/kg</div>
+                                <div class="metric-sub">Nutrient Buffer</div>
+                            </div>
+                        </div>
+                        <div class="col-md-4 col-6">
+                            <div class="metric-card" style="border-left-color: #eeef20;">
+                                <div class="metric-title">Bulk Density</div>
+                                <div class="metric-value" id="val_bdod">-- g/cm³</div>
+                                <div class="metric-sub">Compaction Index</div>
+                            </div>
+                        </div>
+                        <div class="col-md-4 col-6">
+                            <div class="metric-card" style="border-left-color: #0077b6;">
+                                <div class="metric-title">Coarse Fragments</div>
+                                <div class="metric-value" id="val_cfvo">-- %</div>
+                                <div class="metric-sub">Gravel & Stones (>2mm)</div>
+                            </div>
+                        </div>
+                        <div class="col-md-4 col-6">
+                            <div class="metric-card" style="border-left-color: #023e8a;">
+                                <div class="metric-title">Carbon Density</div>
+                                <div class="metric-value" id="val_ocd">-- kg/m³</div>
+                                <div class="metric-sub">OC Density in fine earth</div>
+                            </div>
+                        </div>
+                        <div class="col-md-4 col-6">
+                            <div class="metric-card" style="border-left-color: #03045e;">
+                                <div class="metric-title">Carbon Stocks (0-30cm)</div>
+                                <div class="metric-value" id="val_ocs">-- t/ha</div>
+                                <div class="metric-sub">Total Topsoil Carbon</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Grain Size Distribution Bar -->
+                    <h6 class="fw-bold mt-4 mb-2 small text-uppercase text-secondary">Particle Size Distribution (Sand / Silt / Clay)</h6>
+                    <div class="progress mb-2" style="height: 26px; border-radius: 8px;">
+                        <div id="bar_sand" class="progress-bar bg-warning text-dark fw-bold" style="width: 33%">Sand: --%</div>
+                        <div id="bar_silt" class="progress-bar bg-success fw-bold" style="width: 33%">Silt: --%</div>
+                        <div id="bar_clay" class="progress-bar bg-danger fw-bold" style="width: 34%">Clay: --%</div>
+                    </div>
+                </div>
+
+                <!-- 2. Layer-by-Layer Depth Horizon Table (0–200 cm) -->
+                <div class="card card-custom p-4">
+                    <h6 class="text-success mb-3 fw-bold"><i class="fa-solid fa-layer-group me-2"></i>2. Complete Soil Horizon Breakdown (0–200 cm Depth Layers)</h6>
+                    <div class="table-responsive">
+                        <table class="table table-bordered table-hover text-center align-middle table-depth mb-0">
+                            <thead>
+                                <tr>
+                                    <th>Depth Layer</th>
+                                    <th>Soil pH</th>
+                                    <th>Org. Carbon</th>
+                                    <th>Nitrogen</th>
+                                    <th>CEC</th>
+                                    <th>Sand %</th>
+                                    <th>Silt %</th>
+                                    <th>Clay %</th>
+                                    <th>Texture</th>
+                                    <th>Bulk Density</th>
+                                </tr>
+                            </thead>
+                            <tbody id="depthTableBody">
+                                <tr><td colspan="10" class="text-muted py-3">Enter coordinates and click 'Extract Full Soil Profile'...</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+            </div>
+
+        </div>
+    </div>
+
+    <script>
+        const searchInput = document.getElementById('searchInput');
+        const searchResults = document.getElementById('searchResults');
+        const latInput = document.getElementById('latInput');
+        const lonInput = document.getElementById('lonInput');
+        let searchTimer = null;
+
+        // Autocomplete Search Debounce
+        searchInput.addEventListener('input', (e) => {
+            clearTimeout(searchTimer);
+            const query = e.target.value.trim();
+            if (query.length < 3) {
+                searchResults.classList.add('d-none');
+                return;
+            }
+
+            searchTimer = setTimeout(async () => {
+                try {
+                    const res = await fetch(`/api/v1/geocode?q=${encodeURIComponent(query)}`);
+                    const data = await res.json();
+                    if (data.status === 'success' && data.results && data.results.length > 0) {
+                        searchResults.innerHTML = '';
+                        data.results.forEach(loc => {
+                            const div = document.createElement('div');
+                            div.className = 'search-item';
+                            div.innerHTML = `<strong>${loc.city || loc.district || loc.state || 'Location'}</strong>, ${loc.state}, ${loc.country} <br><small class="text-muted">Lat: ${loc.lat.toFixed(4)}, Lon: ${loc.lon.toFixed(4)}</small>`;
+                            div.onclick = () => selectLocation(loc);
+                            searchResults.appendChild(div);
+                        });
+                        searchResults.classList.remove('d-none');
+                    } else {
+                        searchResults.classList.add('d-none');
+                    }
+                } catch (err) {
+                    console.error('Geocoding error:', err);
+                }
+            }, 300);
+        });
+
+        function selectLocation(loc) {
+            searchInput.value = loc.display_name;
+            latInput.value = loc.lat.toFixed(4);
+            lonInput.value = loc.lon.toFixed(4);
+            document.getElementById('locationTitle').innerText = `${loc.city || loc.district || loc.state || 'Custom Location'}, ${loc.country || ''}`;
+            document.getElementById('coordDisplay').innerText = `Coordinates: Lat ${loc.lat.toFixed(4)}, Lon ${loc.lon.toFixed(4)}`;
+            searchResults.classList.add('d-none');
+        }
+
+        async function fetchSoilData(lat, lon) {
+            if (!lat || !lon) {
+                alert('Please provide valid Latitude and Longitude');
+                return;
+            }
+
+            const btn = document.getElementById('fetchBtn');
+            btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin me-2"></i>Extracting SoilGrids Data...';
+            btn.disabled = true;
+
+            // Direct Coordinate Header Fallback if search was not clicked
+            const currentTitle = document.getElementById('locationTitle').innerText;
+            if (currentTitle === 'No Coordinates Queried' || currentTitle === 'No Location Selected') {
+                document.getElementById('locationTitle').innerText = `Coordinates (${lat}, ${lon})`;
+                document.getElementById('coordDisplay').innerText = `Coordinates: Lat ${lat}, Lon ${lon}`;
+            }
+
+            try {
+                const res = await fetch(`/api/v1/soil-data?lat=${lat}&lon=${lon}`);
+                const resJson = await res.json();
+
+                if (resJson.status === 'success' && resJson.data) {
+                    const s = resJson.data;
+
+                    document.getElementById('val_ph').innerText = s.ph ?? 'N/A';
+                    document.getElementById('sub_ph').innerText = s.ph < 6.0 ? 'Acidic' : s.ph > 7.8 ? 'Alkaline' : 'Neutral/Optimal';
+                    document.getElementById('val_texture').innerText = s.texture_class || 'N/A';
+                    document.getElementById('val_soc').innerText = (s.organic_carbon_g_kg ?? '--') + ' g/kg';
+                    document.getElementById('val_nitrogen').innerText = (s.nitrogen_g_kg ?? '--') + ' g/kg';
+                    document.getElementById('sub_cn').innerText = `C:N Ratio: ${s.cn_ratio ?? 'N/A'}`;
+                    document.getElementById('val_cec').innerText = (s.cec_cmol_kg ?? '--') + ' cmol/kg';
+                    document.getElementById('val_bdod').innerText = (s.bulk_density_g_cm3 ?? '--') + ' g/cm³';
+                    document.getElementById('val_cfvo').innerText = (s.coarse_fragments_pct ?? '--') + ' %';
+                    document.getElementById('val_ocd').innerText = (s.organic_carbon_density_kg_m3 ?? '--') + ' kg/m³';
+                    document.getElementById('val_ocs').innerText = (s.organic_carbon_stocks_t_ha ?? '--') + ' t/ha';
+
+                    const badge = document.getElementById('badge_taxonomy');
+                    badge.innerText = `WRB: ${s.wrb_class || 'Cambisols'}`;
+                    badge.className = 'badge bg-success px-3 py-2 fs-6';
+
+                    // Grain Size Distribution Bar
+                    const sand = s.sand_percent || 0;
+                    const silt = s.silt_percent || 0;
+                    const clay = s.clay_percent || 0;
+
+                    document.getElementById('bar_sand').style.width = sand + '%';
+                    document.getElementById('bar_sand').innerText = `Sand: ${sand}%`;
+
+                    document.getElementById('bar_silt').style.width = silt + '%';
+                    document.getElementById('bar_silt').innerText = `Silt: ${silt}%`;
+
+                    document.getElementById('bar_clay').style.width = clay + '%';
+                    document.getElementById('bar_clay').innerText = `Clay: ${clay}%`;
+
+                    // Populate Depth Horizon Table (0–200 cm)
+                    const tbody = document.getElementById('depthTableBody');
+                    tbody.innerHTML = '';
+
+                    if (resJson.depth_profiles && resJson.depth_profiles.length > 0) {
+                        resJson.depth_profiles.forEach(layer => {
+                            const tr = document.createElement('tr');
+                            tr.innerHTML = `
+                                <td class="fw-bold text-success">${layer.depth}</td>
+                                <td>${layer.ph}</td>
+                                <td>${layer.organic_carbon} g/kg</td>
+                                <td>${layer.nitrogen} g/kg</td>
+                                <td>${layer.cec} cmol/kg</td>
+                                <td class="text-warning-emphasis fw-bold">${layer.sand}%</td>
+                                <td class="text-success-emphasis fw-bold">${layer.silt}%</td>
+                                <td class="text-danger-emphasis fw-bold">${layer.clay}%</td>
+                                <td><span class="badge bg-light text-dark border">${layer.texture}</span></td>
+                                <td>${layer.bulk_density} g/cm³</td>
+                            `;
+                            tbody.appendChild(tr);
+                        });
+                    }
+                } else {
+                    alert(`⚠️ ${resJson.message || 'No terrestrial soil data found for these coordinates.'}`);
+                }
+            } catch (err) {
+                alert('Error fetching soil data: ' + err.message);
+            } finally {
+                btn.innerHTML = '<i class="fa-solid fa-satellite-dish me-2"></i>Extract Full Soil Profile';
+                btn.disabled = false;
+            }
+        }
+
+        // Direct Coordinate Form Submit
+        document.getElementById('soilForm').addEventListener('submit', (e) => {
+            e.preventDefault();
+            fetchSoilData(latInput.value.trim(), lonInput.value.trim());
+        });
+    </script>
+</body>
+</html>
